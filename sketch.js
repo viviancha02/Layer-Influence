@@ -1,14 +1,13 @@
 let circles = [];
 let dots = [];
-let time = 0;
 
 let frame;
 let dividerY = 0;
 let dividerVel = 0;
 
 const MARGIN = 0.08;
-const CIRCLE_COUNT = 85;
-const DOT_COUNT = 420;
+const CIRCLE_COUNT = 100;
+const DOT_COUNT = 520;
 
 const MIN_SHARE = 0.42; // smallest share of the height the top cell may take
 const MAX_SHARE = 0.67; // largest share
@@ -59,19 +58,24 @@ function buildCircles() {
 
   const cell = topCell();
   const r = width * 0.021;
-  const gap = r * 2 + 8;
 
-  const cols = max(1, floor(cell.w / gap));
-  const rows = max(1, ceil(CIRCLE_COUNT / cols));
+  const count = CIRCLE_COUNT;
+  const rows = max(1, round(sqrt(count * (cell.h / cell.w))));
+  const cols = max(1, ceil(count / rows));
 
-  for (let i = 0; i < CIRCLE_COUNT; i++) {
-    const col = i % cols;
+  for (let i = 0; i < count; i++) {
     const row = floor(i / cols);
+    const col = i % cols;
+    const inRow = min(cols, count - row * cols);
 
-    const x = cell.x + (cell.w * (col + 0.5)) / cols + random(-5, 5);
-    const y = cell.y + (cell.h * (row + 0.5)) / rows + random(-5, 5);
+    const nx = constrain((col + 0.5) / inRow + random(-0.028, 0.028), 0.02, 0.98);
+    const ny = constrain((row + 0.5) / rows + random(-0.06, 0.06), 0.02, 0.98);
 
-    circles.push(new CircleParticle(x, y, r));
+    const x = cell.x + nx * cell.w;
+    const y = cell.y + ny * cell.h;
+    const radius = r * random(0.85, 1.12);
+
+    circles.push(new CircleParticle(x, y, radius, nx, ny));
   }
 }
 
@@ -79,12 +83,17 @@ function buildDots() {
   dots = [];
 
   const cell = bottomCell();
+  const count = max(120, round(DOT_COUNT * (width / 760)));
 
-  for (let i = 0; i < DOT_COUNT; i++) {
-    const x = random(cell.x, cell.x + cell.w);
-    const y = random(cell.y, cell.y + cell.h);
+  for (let i = 0; i < count; i++) {
+    const nx = random(0.02, 0.98);
+    const ny = random(0.04, 0.96);
+
+    const x = cell.x + nx * cell.w;
+    const y = cell.y + ny * cell.h;
     const r = random(1.5, 2.8);
     const gray = random(100, 190);
+
     dots.push(new Dot(x, y, r, gray));
   }
 }
@@ -118,9 +127,9 @@ function draw() {
   strokeWeight(1.3);
 
   for (let i = 0; i < circles.length; i++) {
-    circles[i].update(top, t, topPressure);
+    circles[i].update(top, t);
   }
-  separateCircles(topPressure);
+  for (let k = 0; k < 3; k++) separateCircles(topPressure);
   for (let i = 0; i < circles.length; i++) {
     circles[i].clampInside(top);
     circles[i].show();
@@ -128,7 +137,7 @@ function draw() {
 
   // bottom cell: small repelling dots
   noStroke();
-  rule(dots, bottomPressure * 20);
+  rule(dots, bottomPressure * 2.5);
   for (let i = 0; i < dots.length; i++) {
     dots[i].update(bottom, t, bottomPressure);
     dots[i].show();
@@ -155,7 +164,7 @@ function updateDivider(t) {
     press * frame.h * 0.015;
 
   // a spring, so the line glides instead of snapping
-  dividerVel += (target - dividerY) * 0.006;
+  dividerVel += (target - dividerY) * 0.004;
   dividerVel *= 0.9;
   dividerY += dividerVel;
 

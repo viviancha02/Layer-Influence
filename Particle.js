@@ -1,26 +1,33 @@
 // Top cell: solid circles that keep each other apart.
+// Each one has a home slot, so the pack always spreads to fill the cell.
 class CircleParticle {
-  constructor(x, y, r) {
+  constructor(x, y, r, nx, ny) {
     this.pos = createVector(x, y);
     this.vel = createVector(random(-1, 1), random(-1, 1));
     this.r = r;
+
+    this.nx = nx;
+    this.ny = ny;
+
     this.seed = random(1000);
   }
 
-  applyForce(f) {
-    this.vel.add(f);
-  }
+  update(cell, time) {
+    // pull toward the home slot for the current cell size
+    const hx = cell.x + this.nx * cell.w;
+    const hy = cell.y + this.ny * cell.h;
 
-  update(bounds, time, pressure) {
+    this.vel.x += (hx - this.pos.x) * 0.01;
+    this.vel.y += (hy - this.pos.y) * 0.01;
+
     // a faint drift keeps the packing alive
-    const n = noise(this.seed, time * 0.35) - 0.5;
-    this.vel.x += n * 0.02;
-    this.vel.y += (noise(this.seed + 40, time * 0.35) - 0.5) * 0.02;
+    this.vel.x += (noise(this.seed, time * 0.35) - 0.5) * 0.04;
+    this.vel.y += (noise(this.seed + 40, time * 0.35) - 0.5) * 0.04;
 
     this.pos.add(this.vel);
-    this.vel.mult(0.97);
+    this.vel.mult(0.88);
 
-    this.keepInside(bounds);
+    this.keepInside(cell);
   }
 
   keepInside(b) {
@@ -31,19 +38,19 @@ class CircleParticle {
 
     if (this.pos.x < left) {
       this.pos.x = left;
-      this.vel.x = abs(this.vel.x) * 0.6;
+      this.vel.x = abs(this.vel.x) * 0.7;
     }
     if (this.pos.x > right) {
       this.pos.x = right;
-      this.vel.x = -abs(this.vel.x) * 0.6;
+      this.vel.x = -abs(this.vel.x) * 0.7;
     }
     if (this.pos.y < top) {
       this.pos.y = top;
-      this.vel.y = abs(this.vel.y) * 0.6;
+      this.vel.y = abs(this.vel.y) * 0.7;
     }
     if (this.pos.y > bottom) {
       this.pos.y = bottom;
-      this.vel.y = -abs(this.vel.y) * 0.6;
+      this.vel.y = -abs(this.vel.y) * 0.7;
     }
   }
 
@@ -67,30 +74,30 @@ class Dot {
     this.seed = random(1000);
   }
 
-  update(bounds, time, pressure) {
+  update(cell, time, pressure) {
     // a whisper of noise so the cloud never freezes
     const a = noise(this.seed, time * 0.2) * TWO_PI;
-    this.vel.x += cos(a) * 0.01 * pressure;
-    this.vel.y += sin(a) * 0.01 * pressure;
+    this.vel.x += cos(a) * 0.02 * pressure;
+    this.vel.y += sin(a) * 0.02 * pressure;
 
     this.pos.add(this.vel);
-    this.vel.mult(0.95);
+    this.vel.mult(0.94);
 
-    if (this.pos.x < bounds.x + this.r) {
-      this.pos.x = bounds.x + this.r;
-      this.vel.x *= -0.6;
-    }
-    if (this.pos.x > bounds.x + bounds.w - this.r) {
-      this.pos.x = bounds.x + bounds.w - this.r;
-      this.vel.x *= -0.6;
-    }
-    if (this.pos.y < bounds.y + this.r) {
-      this.pos.y = bounds.y + this.r;
-      this.vel.y *= -0.6;
-    }
-    if (this.pos.y > bounds.y + bounds.h - this.r) {
-      this.pos.y = bounds.y + bounds.h - this.r;
-      this.vel.y *= -0.6;
+    // a dot that leaves the cell re-enters somewhere inside it,
+    // so the cloud keeps the whole surface evenly filled
+    const pad = this.r + 4;
+    const outside =
+      this.pos.x < cell.x + pad ||
+      this.pos.x > cell.x + cell.w - pad ||
+      this.pos.y < cell.y + pad ||
+      this.pos.y > cell.y + cell.h - pad;
+
+    if (outside) {
+      this.pos.set(
+        random(cell.x + pad, cell.x + cell.w - pad),
+        random(cell.y + pad, cell.y + cell.h - pad)
+      );
+      this.vel.mult(0.3);
     }
   }
 
