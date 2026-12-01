@@ -1,238 +1,112 @@
+// 화면
+const SIZE = 600;
+const M = 60; // 테두리 여백
+
+// 윗칸 원
+const R = 24; // 반지름
+const COLS = 9;
+const ROWS = 4;
+
+// 아랫칸 점
+const DOTS = 300;
+
+// 가운데 선이 움직이는 범위
+const MIN_Y = 276;
+const MAX_Y = 372;
+
 let circles = [];
 let dots = [];
-
-let frame;
-let dividerY = 0;
-let dividerVel = 0;
-
-const MARGIN = 0.08;
-const CIRCLE_COUNT = 100;
-const DOT_COUNT = 520;
-
-const MIN_SHARE = 0.42; // smallest share of the height the top cell may take
-const MAX_SHARE = 0.67; // largest share
-const CYCLE_SECONDS = 28;
-
-const GRAY = 150;
+let dividerY = (MIN_Y + MAX_Y) / 2;
 
 function setup() {
-  const size = min(windowWidth, windowHeight, 760);
-  createCanvas(size, size);
-  pixelDensity(min(2, displayDensity()));
+  createCanvas(SIZE, SIZE);
 
-  buildComposition();
-}
-
-function buildComposition() {
-  const m = width * MARGIN;
-
-  frame = {
-    x: m,
-    y: m,
-    w: width - m * 2,
-    h: height - m * 2,
-  };
-
-  dividerY = frame.y + frame.h * 0.5;
-  dividerVel = 0;
-
-  buildCircles();
-  buildDots();
-}
-
-function topCell() {
-  return { x: frame.x, y: frame.y, w: frame.w, h: dividerY - frame.y };
-}
-
-function bottomCell() {
-  return {
-    x: frame.x,
-    y: dividerY,
-    w: frame.w,
-    h: frame.y + frame.h - dividerY,
-  };
-}
-
-function buildCircles() {
-  circles = [];
-
-  const cell = topCell();
-  const r = width * 0.021;
-
-  const count = CIRCLE_COUNT;
-  const rows = max(1, round(sqrt(count * (cell.h / cell.w))));
-  const cols = max(1, ceil(count / rows));
-
-  for (let i = 0; i < count; i++) {
-    const row = floor(i / cols);
-    const col = i % cols;
-    const inRow = min(cols, count - row * cols);
-
-    const nx = constrain((col + 0.5) / inRow + random(-0.028, 0.028), 0.02, 0.98);
-    const ny = constrain((row + 0.5) / rows + random(-0.06, 0.06), 0.02, 0.98);
-
-    const x = cell.x + nx * cell.w;
-    const y = cell.y + ny * cell.h;
-    const radius = r * random(0.85, 1.12);
-
-    circles.push(new CircleParticle(x, y, radius, nx, ny));
+  for (let row = 0; row < ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      circles.push(new Circle(col, row));
+    }
   }
-}
 
-function buildDots() {
-  dots = [];
-
-  const cell = bottomCell();
-  const count = max(120, round(DOT_COUNT * (width / 760)));
-
-  for (let i = 0; i < count; i++) {
-    const nx = random(0.02, 0.98);
-    const ny = random(0.04, 0.96);
-
-    const x = cell.x + nx * cell.w;
-    const y = cell.y + ny * cell.h;
-    const r = random(1.5, 2.8);
-    const gray = random(100, 190);
-
-    dots.push(new Dot(x, y, r, gray));
+  for (let i = 0; i < DOTS; i++) {
+    dots.push(new Dot());
   }
 }
 
 function draw() {
   background(0);
 
-  const t = millis() / 1000;
+  // 0~1로 천천히 오르내리는 값
+  let fill = 0.5 + 0.5 * sin(millis() / 5000);
 
-  updateDivider(t);
+  // 윗칸이 커지면 아랫칸이 줄어듦
+  dividerY = lerp(MIN_Y, MAX_Y, fill);
 
-  const top = topCell();
-  const bottom = bottomCell();
+  // 윗칸의 힘, 아랫칸은 항상 그 40%
+  let topForce = 0.7 + fill;
+  let bottomForce = topForce * 0.4;
 
-  const squeeze = constrain(
-    (dividerY - (frame.y + frame.h * MIN_SHARE)) /
-      (frame.h * (MAX_SHARE - MIN_SHARE)),
-    0,
-    1
-  );
-
-  // the upper pack pushes harder, and the lower pack always stays weaker
-  const topPressure = lerp(0.7, 1.9, squeeze);
-  const bottomPressure = topPressure * lerp(0.28, 0.6, squeeze);
-
-  drawFrame();
-
-  // top cell: non-overlapping, repelling circles
   noFill();
+  stroke(150);
+  rect(M, M, SIZE - M * 2, SIZE - M * 2);
+  line(M, dividerY, SIZE - M, dividerY);
+
+  // 윗칸: 겹치지 않게 서로 밀어내는 원
   stroke(165);
-  strokeWeight(1.3);
-
-  for (let i = 0; i < circles.length; i++) {
-    circles[i].update(top, t);
-  }
-  for (let k = 0; k < 3; k++) separateCircles(topPressure);
-  for (let i = 0; i < circles.length; i++) {
-    circles[i].clampInside(top);
-    circles[i].show();
+  for (let c of circles) c.update();
+  separateCircles();
+  for (let c of circles) {
+    c.keepInside();
+    c.show();
   }
 
-  // bottom cell: small repelling dots
+  // 아랫칸: 서로 밀어내는 작은 점
   noStroke();
-  rule(dots, bottomPressure * 2.5);
-  for (let i = 0; i < dots.length; i++) {
-    dots[i].update(bottom, t, bottomPressure);
-    dots[i].show();
+  repelDots(bottomForce);
+  for (let d of dots) {
+    d.update();
+    d.show();
   }
-
-  drawDivider();
 }
 
-function updateDivider(t) {
-  // one slow breath filling and emptying the top cell
-  const cycle = 0.5 - 0.5 * cos((t * TWO_PI) / CYCLE_SECONDS);
-  const eased = cycle * cycle * (3 - 2 * cycle);
-
-  // circles leaning on the divider add a little extra pressure
-  let pressing = 0;
-  for (let i = 0; i < circles.length; i++) {
-    if (circles[i].pos.y + circles[i].r > dividerY - 8) pressing++;
-  }
-  const press = circles.length ? pressing / circles.length : 0;
-
-  const target =
-    frame.y +
-    frame.h * lerp(MIN_SHARE, MAX_SHARE, eased) +
-    press * frame.h * 0.015;
-
-  // a spring, so the line glides instead of snapping
-  dividerVel += (target - dividerY) * 0.004;
-  dividerVel *= 0.9;
-  dividerY += dividerVel;
-
-  dividerY = constrain(
-    dividerY,
-    frame.y + frame.h * (MIN_SHARE - 0.02),
-    frame.y + frame.h * (MAX_SHARE + 0.02)
-  );
-}
-
-// keeps the circles apart and gives them their repulsive kick
-function separateCircles(strength) {
+// 원끼리 겹치면 서로 밀어냄
+function separateCircles() {
   for (let i = 0; i < circles.length; i++) {
     for (let j = i + 1; j < circles.length; j++) {
-      const a = circles[i];
-      const b = circles[j];
+      let a = circles[i];
+      let b = circles[j];
+      let dx = a.x - b.x;
+      let dy = a.y - b.y;
+      let d = sqrt(dx * dx + dy * dy);
+      let minD = R * 2 + 2;
 
-      const d = p5.Vector.dist(a.pos, b.pos);
-      const minD = a.r + b.r + 1.5;
-
-      if (d < minD && d > 0.0001) {
-        const n = p5.Vector.sub(a.pos, b.pos).div(d);
-        const overlap = (minD - d) * 0.5;
-
-        // hard correction: they can never sit on top of each other
-        a.pos.add(p5.Vector.mult(n, overlap));
-        b.pos.sub(p5.Vector.mult(n, overlap));
-
-        // the impulse that keeps them pushing around
-        const force = p5.Vector.mult(n, (minD - d) * 0.01 * strength);
-        a.vel.add(force);
-        b.vel.sub(force);
+      if (d > 0 && d < minD) {
+        let push = (minD - d) / 2;
+        a.x += (dx / d) * push;
+        a.y += (dy / d) * push;
+        b.x -= (dx / d) * push;
+        b.y -= (dy / d) * push;
       }
     }
   }
 }
 
-// classic p5 repel rule, used by the small dots
-function rule(ps, g) {
-  for (let i = 0; i < ps.length; i++) {
-    for (let j = i + 1; j < ps.length; j++) {
-      const d = p5.Vector.dist(ps[i].pos, ps[j].pos);
-      if (d > 0.5 && d < 110) {
-        const force = p5.Vector.sub(ps[i].pos, ps[j].pos)
-          .mult(g)
-          .div(d * d);
-        ps[i].vel.add(force);
-        ps[j].vel.sub(force);
+// 점끼리 서로 밀어냄 (거리가 가까울수록 강함)
+function repelDots(force) {
+  for (let i = 0; i < dots.length; i++) {
+    for (let j = i + 1; j < dots.length; j++) {
+      let a = dots[i];
+      let b = dots[j];
+      let dx = a.x - b.x;
+      let dy = a.y - b.y;
+      let d2 = dx * dx + dy * dy;
+
+      if (d2 > 0 && d2 < 4000) {
+        let f = (force * 10) / d2;
+        a.vx += dx * f;
+        a.vy += dy * f;
+        b.vx -= dx * f;
+        b.vy -= dy * f;
       }
     }
   }
-}
-
-function drawFrame() {
-  noFill();
-  stroke(GRAY);
-  strokeWeight(1.4);
-  rect(frame.x, frame.y, frame.w, frame.h);
-}
-
-function drawDivider() {
-  stroke(170);
-  strokeWeight(1.5);
-  line(frame.x, dividerY, frame.x + frame.w, dividerY);
-}
-
-function windowResized() {
-  const size = min(windowWidth, windowHeight, 760);
-  resizeCanvas(size, size);
-  buildComposition();
 }
